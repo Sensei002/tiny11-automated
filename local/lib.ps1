@@ -481,12 +481,17 @@ function Invoke-IsoPrepare {
         if (-not (Test-Path -LiteralPath $IsoPath)) { throw "ISO not found at $IsoPath" }
         $resolved = (Resolve-Path -LiteralPath $IsoPath).Path
         $image = Get-DiskImage -ImagePath $resolved -ErrorAction SilentlyContinue
-        if (-not $image -or -not $image.Attached) {
+        # Only claim ownership of a mount this call actually performed. Reporting
+        # Mounted=$true for an image that was already attached made the caller
+        # detach media it did not mount - for example a drive the user had open in
+        # Explorer before starting the build.
+        $alreadyAttached = [bool]($image -and $image.Attached)
+        if (-not $alreadyAttached) {
             Mount-DiskImage -ImagePath $resolved -Access ReadOnly | Out-Null
         }
         return [pscustomobject]@{
             DriveLetter = (Get-MountedDriveLetter -ImagePath $resolved)
-            Mounted     = $true
+            Mounted     = (-not $alreadyAttached)
             ImagePath   = $resolved
         }
     }
@@ -508,8 +513,23 @@ function Invoke-IsoPrepare {
     if (-not (Test-Path -LiteralPath $isoDir)) { New-Item -ItemType Directory -Path $isoDir -Force | Out-Null }
 
     $target = Join-Path $isoDir $resolvedLink.FileName
+
+    # A previous run that was cancelled or lost its connection leaves a partial file
+    # behind. Reusing it without checking meant the build failed later, inside DISM,
+    # with an error that pointed at the image rather than at the download.
+    $minimumIsoBytes = 1GB
+    if (Test-Path -LiteralPath $target) {
+        $existingBytes = (Get-Item -LiteralPath $target).Length
+        if ($existingBytes -lt $minimumIsoBytes) {
+            Write-Host "Discarding the incomplete download at $target ($([math]::Round($existingBytes / 1MB, 1))MB)"
+            Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
+        } else {
+            Write-Host "Reusing the ISO already downloaded at $target"
+        }
+    }
+
     if (-not (Test-Path -LiteralPath $target)) {
-        Write-Output "Downloading $($resolvedLink.FileName) ..."
+        Write-Host "Downloading $($resolvedLink.FileName) ..."
         $aria = Get-Command aria2c -ErrorAction SilentlyContinue
         if ($aria) {
             & aria2c --console-log-level=warn --summary-interval=30 `
@@ -527,14 +547,21 @@ function Invoke-IsoPrepare {
                 $ProgressPreference = $previous
             }
         }
-    } else {
-        Write-Output "Reusing the ISO already downloaded at $target"
+
+        if (-not (Test-Path -LiteralPath $target) -or (Get-Item -LiteralPath $target).Length -lt $minimumIsoBytes) {
+            Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
+            throw "The ISO download at $target is missing or incomplete. Refusing to mount it."
+        }
     }
 
-    Mount-DiskImage -ImagePath $target -Access ReadOnly | Out-Null
+    $image = Get-DiskImage -ImagePath $target -ErrorAction SilentlyContinue
+    $alreadyAttached = [bool]($image -and $image.Attached)
+    if (-not $alreadyAttached) {
+        Mount-DiskImage -ImagePath $target -Access ReadOnly | Out-Null
+    }
     return [pscustomobject]@{
         DriveLetter = (Get-MountedDriveLetter -ImagePath $target)
-        Mounted     = $true
+        Mounted     = (-not $alreadyAttached)
         ImagePath   = $target
     }
 }

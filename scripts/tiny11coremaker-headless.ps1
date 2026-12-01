@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Headless script to build a minimized Windows 11 Core image for CI/CD automation.
 
@@ -145,6 +145,9 @@ param (
     [Parameter(Mandatory=$false, HelpMessage="Skip cleanup of temporary files")]
     [switch]$SkipCleanup,
 
+    [Parameter(Mandatory=$false, HelpMessage="Start the build even when the scratch volume is below the recommended free space. The default is to fail fast, before the media is modified.")]
+    [switch]$SkipDiskCheck,
+
     [Parameter(Mandatory=$false, HelpMessage="Expected edition name, e.g. 'Windows 11 IoT Enterprise LTSC'. When set, -INDEX is treated as a hint: the image is located by name on the ISO and the index is corrected to match. Required for LTSC media, whose image order differs from the consumer ISO.")]
     [string]$ExpectedEdition,
 
@@ -204,6 +207,10 @@ $tiny11Dir = "$ScratchDisk\tiny11"
 $outputISO = "$PSScriptRoot\tiny11-core.iso"
 $logFile = "$PSScriptRoot\tiny11-core_$(Get-Date -Format yyyyMMdd_HHmmss).log"
 
+# Shared mechanics: logging, prerequisites, cleanup, ISO gates. Dot-sourced so the
+# functions run in this script scope and see $logFile and $scratchDir.
+. "$PSScriptRoot\image-common.ps1"
+
 #---------[ Gaming profile (optional) ]---------
 # The profile engine is data-driven from config/gaming_profile.json and is dot-sourced
 # only when -GamingProfile is set, so a plain Core build is completely unaffected.
@@ -239,14 +246,6 @@ try {
 }
 
 #---------[ Functions ]---------
-function Write-Log {
-    param([string]$Message, [string]$Level = "INFO")
-    $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
-    $logMessage = "[$timestamp] [$Level] $Message"
-    Write-Output $logMessage
-    Add-Content -Path $logFile -Value $logMessage -ErrorAction SilentlyContinue
-}
-
 function Write-IsoAnswerFile {
     # Copies the unattend template to $Destination, rewriting the /IMAGE/INDEX
     # placeholder so the edition chosen with -INDEX is the one that actually gets
@@ -319,44 +318,6 @@ function Write-IsoAnswerFile {
         Write-Log "Failed to write answer file to ${Destination}: $_" "ERROR"
         throw
     }
-}
-
-function Test-Prerequisites {
-    Write-Log "Checking prerequisites..."
-
-    # Check admin rights
-    $myWindowsID = [System.Security.Principal.WindowsIdentity]::GetCurrent()
-    $myWindowsPrincipal = New-Object System.Security.Principal.WindowsPrincipal($myWindowsID)
-    $adminRole = [System.Security.Principal.WindowsBuiltInRole]::Administrator
-
-    if (-not $myWindowsPrincipal.IsInRole($adminRole)) {
-        Write-Log "Script must run as Administrator!" "ERROR"
-        throw "Administrative privileges required"
-    }
-
-    # Check ISO mount
-    if (-not (Test-Path "$DriveLetter\sources\boot.wim")) {
-        Write-Log "boot.wim not found at $DriveLetter\sources\" "ERROR"
-        throw "Invalid Windows 11 ISO mount point"
-    }
-
-    # Check for install.wim or install.esd
-    if (-not (Test-Path "$DriveLetter\sources\install.wim") -and -not (Test-Path "$DriveLetter\sources\install.esd")) {
-        Write-Log "No install.wim or install.esd found" "ERROR"
-        throw "Windows installation files not found"
-    }
-
-    # Check disk space (minimum 20GB recommended for Core build)
-    $disk = Get-PSDrive -Name $ScratchDisk[0] -ErrorAction SilentlyContinue
-    if ($disk) {
-        $freeGB = [math]::Round($disk.Free / 1GB, 2)
-        Write-Log "Available space on ${ScratchDisk}: ${freeGB}GB"
-        if ($freeGB -lt 20) {
-            Write-Log "Low disk space warning: ${freeGB}GB (20GB+ recommended for Core build)" "WARN"
-        }
-    }
-
-    Write-Log "Prerequisites check passed"
 }
 
 function Initialize-Directories {
@@ -1197,23 +1158,18 @@ function Remove-TreeForcefully {
 function Test-TreeRemoved {
     # Removes a tree and reports the outcome as a clean boolean.
     #
-    # ALWAYS call this rather than Remove-TreeForcefully. Write-Log writes to the
-    # success stream, so `if (Remove-TreeForcefully -Path $p)` does not test the
-    # boolean - it tests the array of log lines the function emitted, and a
-    # non-empty array is always true in PowerShell. That made the graceful
-    # "could not delete - keep the original WinSxS and carry on" fallback in
-    # Optimize-WinSxS unreachable: a failed delete reported success, and the
-    # Rename-Item that followed threw "Cannot create a file when that file already
-    # exists". Same hazard as the one documented on the ReAgent writer, which is
-    # why the result is funnelled through one place instead of trusted per caller.
+    # This used to wrap the call in @(...) and take [-1], because Write-Log wrote
+    # to the success stream and its lines came back alongside the return value.
+    # Logging now goes to the host stream, so the only pipeline output here is the
+    # boolean Remove-TreeForcefully returns. The wrapper stays because callers and
+    # tests refer to it, and because one name for "delete and report" keeps the
+    # WinSxS fallback readable.
     param(
         [Parameter(Mandatory = $true)][string]$Path,
         [int]$MaxAttempts = 3
     )
 
-    $result = @(Remove-TreeForcefully -Path $Path -MaxAttempts $MaxAttempts)
-    if ($result.Count -eq 0) { return $false }
-    return ($result[-1] -eq $true)
+    return (Remove-TreeForcefully -Path $Path -MaxAttempts $MaxAttempts)
 }
 
 function Optimize-WinSxS {
@@ -2165,25 +2121,9 @@ function Create-TinyISO {
     # re-checking the ESD would add nothing and would fail every build with a
     # misleading "the image is corrupt".
 
-    # Determine oscdimg.exe location
-    $hostArchitecture = $Env:PROCESSOR_ARCHITECTURE
-    $ADKDepTools = "C:\Program Files (x86)\Windows Kits\10\Assessment and Deployment Kit\Deployment Tools\$hostArchitecture\Oscdimg"
-    $localOSCDIMGPath = "$PSScriptRoot\oscdimg.exe"
+    Assert-IsoBuildInputs -Root $tiny11Dir
 
-    if (Test-Path "$ADKDepTools\oscdimg.exe") {
-        Write-Log "Using oscdimg.exe from Windows ADK"
-        $OSCDIMG = "$ADKDepTools\oscdimg.exe"
-    } else {
-        Write-Log "ADK not found, downloading oscdimg.exe..."
-        $url = "https://msdl.microsoft.com/download/symbols/oscdimg.exe/3D44737265000/oscdimg.exe"
-
-        if (-not (Test-Path $localOSCDIMGPath)) {
-            Invoke-WebRequest -Uri $url -OutFile $localOSCDIMGPath -UseBasicParsing
-            Write-Log "Downloaded oscdimg.exe"
-        }
-
-        $OSCDIMG = $localOSCDIMGPath
-    }
+    $OSCDIMG = Resolve-Oscdimg -ScriptRoot $PSScriptRoot
 
     # ---- ISO container --------------------------------------------------------
     # -u2        ISO9660 + Joliet + UDF, the layout Microsoft's own retail media
@@ -2197,14 +2137,10 @@ function Create-TinyISO {
     Write-Log "Building bootable ISO (this may take 5-10 minutes)..."
     & $OSCDIMG '-m' '-o' '-u2' '-udfver150' `
         "-bootdata:2#p0,e,b$tiny11Dir\boot\etfsboot.com#pEF,e,b$tiny11Dir\efi\microsoft\boot\efisys.bin" `
-        $tiny11Dir $outputISO | Out-Null
+        $tiny11Dir $outputISO
+    $oscdimgExit = $LASTEXITCODE
 
-    if (Test-Path $outputISO) {
-        $isoSize = [math]::Round((Get-Item $outputISO).Length / 1GB, 2)
-        Write-Log "ISO created successfully: $outputISO (${isoSize}GB)"
-    } else {
-        throw "ISO creation failed"
-    }
+    Assert-IsoResult -Path $outputISO -ExitCode $oscdimgExit
 }
 
 function Write-BuildInfo {
@@ -2353,7 +2289,7 @@ try {
         Write-Log "Essentials pass: ENABLED (always on for Core-Gaming, $(@($essentialsProfileData.registry).Count) registry value(s), $(@($essentialsProfileData.services).Count) service(s))"
     }
 
-    Test-Prerequisites
+    Test-BuildPrerequisites -DriveLetter $DriveLetter -ScratchDisk $ScratchDisk -MinimumFreeGB 20 -BuildName 'Core' -SkipDiskCheck:$SkipDiskCheck
     Initialize-Directories
 
     Resolve-ImageIndex
@@ -2557,20 +2493,12 @@ try {
     Write-Log "FATAL ERROR: $_" "ERROR"
     Write-Log "Stack trace: $($_.ScriptStackTrace)" "ERROR"
 
-    # Emergency cleanup
-    try {
-        Get-WindowsImage -Mounted | ForEach-Object {
-            Write-Log "Emergency dismount: $($_.Path)" "WARN"
-            Dismount-WindowsImage -Path $_.Path -Discard -ErrorAction SilentlyContinue
-        }
-
-        # Unload any remaining registry hives
-        @("zCOMPONENTS", "zDEFAULT", "zNTUSER", "zSOFTWARE", "zSYSTEM") | ForEach-Object {
-            reg unload "HKLM\$_" 2>$null
-        }
-    } catch {
-        Write-Log "Emergency cleanup failed: $_" "ERROR"
-    }
+    # Emergency cleanup: only the state this build owns.
+    #
+    # The old block walked the machine's mounted-image list and discarded every mount on
+    # the machine, so one failed build killed a parallel build's mounted image. The
+    # shared helper dismounts only $scratchDir and unloads only hives that are loaded.
+    Invoke-EmergencyCleanup -MountPaths @($scratchDir) -Hives @('zCOMPONENTS', 'zDEFAULT', 'zNTUSER', 'zSOFTWARE', 'zSYSTEM')
 
     exit 1
 }

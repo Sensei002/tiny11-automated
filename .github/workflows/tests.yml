@@ -83,11 +83,12 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           # pyyaml is required by tests/validate_workflow.py and was missing from
-          # requirements.txt, which is why that validator could never run.
-          pip install requests pyyaml pytest
+          # requirements.txt, which is why that validator could never run. The
+          # downloader tests import playwright (unit tests only, no browser).
+          pip install requests pyyaml pytest playwright
 
       - name: Validate workflow inputs
         run: python tests/validate_workflow.py
 
       - name: Unit tests
-        run: python -m pytest tests/test_discord_notify.py -v
+        run: python -m pytest tests/test_discord_notify.py tests/test_microsoft_downloader.py -v

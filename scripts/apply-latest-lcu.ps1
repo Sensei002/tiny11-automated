@@ -334,15 +334,27 @@ function Get-CatalogPage {
         $request.Body = $Form
     }
 
-    # Windows PowerShell draws a progress bar straight to the host for every
-    # Invoke-WebRequest, which turns a CI log into hundreds of lines of "Reading
-    # web response". Suppress it for the duration of the call only.
-    $previousProgress = $ProgressPreference
-    $ProgressPreference = 'SilentlyContinue'
-    try {
-        return (Invoke-WebRequest @request).Content
-    } finally {
-        $ProgressPreference = $previousProgress
+    # The catalog is a single IIS box and it does time out. One failed page used to
+    # end the update attempt entirely, which on a CI run means the image ships a
+    # month behind for no reason a retry would not have fixed.
+    $attempts = 3
+    for ($attempt = 1; $attempt -le $attempts; $attempt++) {
+        # Windows PowerShell draws a progress bar straight to the host for every
+        # Invoke-WebRequest, which turns a CI log into hundreds of lines of "Reading
+        # web response". Suppress it for the duration of the call only.
+        $previousProgress = $ProgressPreference
+        $ProgressPreference = 'SilentlyContinue'
+        try {
+            return (Invoke-WebRequest @request).Content
+        } catch {
+            if ($attempt -eq $attempts) {
+                throw "Catalog request failed after $attempts attempts: $_"
+            }
+            Write-LcuLog "Catalog request failed (attempt $attempt/$attempts): $_ - retrying" 'WARN'
+            Start-Sleep -Seconds (5 * $attempt)
+        } finally {
+            $ProgressPreference = $previousProgress
+        }
     }
 }
 
@@ -511,6 +523,23 @@ function Get-MountedImageVersion {
 }
 
 
+function Assert-MsuSignature {
+    # The catalog hands out a URL, not a hash, so the only integrity check available
+    # is the package's own Authenticode signature. A truncated or proxy-substituted
+    # .msu is rejected by DISM later with a generic error; failing here names the
+    # real problem.
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    if ($Path -notmatch '\.msu$') { return }
+    $signature = Get-AuthenticodeSignature -LiteralPath $Path
+    if ($signature.Status -ne 'Valid') {
+        throw "Downloaded package $Path has Authenticode status '$($signature.Status)'. Refusing to apply it."
+    }
+    if ($signature.SignerCertificate.Subject -notmatch 'Microsoft') {
+        throw "Downloaded package $Path is signed by '$($signature.SignerCertificate.Subject)', not Microsoft. Refusing to apply it."
+    }
+}
+
 function Save-UpdatePackage {
     param(
         [Parameter(Mandatory = $true)][string]$Url,
@@ -533,6 +562,7 @@ function Save-UpdatePackage {
         if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $Destination)) {
             throw "aria2c failed to download $Url (exit $LASTEXITCODE)."
         }
+        Assert-MsuSignature -Path $Destination
         return
     }
 
@@ -540,6 +570,7 @@ function Save-UpdatePackage {
     if (-not (Test-Path -LiteralPath $Destination)) {
         throw "Download did not produce $Destination."
     }
+    Assert-MsuSignature -Path $Destination
 }
 
 function Get-PackageOutcome {

@@ -50,6 +50,8 @@ $ErrorActionPreference = 'Continue'
 
 $script:LogFile = Join-Path $GamingDir 'gaming-firstboot.log'
 $script:Marker = Join-Path $GamingDir '.firstboot-done'
+$script:AttemptsFile = Join-Path $GamingDir '.firstboot-attempts'
+$script:MaxAttempts = 3
 $script:Failures = 0
 
 function Write-Log {
@@ -1157,15 +1159,43 @@ try {
         Write-Log "Completed with $($script:Failures) non-fatal failure(s) - see log above" 'WARN'
     }
 
+    # The marker is what stops this payload from running again. Writing it after a
+    # run with failures meant the one retry that could have fixed a transient
+    # failure never happened - the machine simply carried the half-applied state.
+    # Leave it unwritten so the scheduled task tries again on the next boot, but
+    # stop after $script:MaxAttempts so a genuinely broken machine does not run
+    # this forever.
+    $attempts = 0
+    if (Test-Path -LiteralPath $script:AttemptsFile) {
+        try {
+            $text = Get-Content -LiteralPath $script:AttemptsFile -Raw
+            if ($text -match '(\d+)') { $attempts = [int]$Matches[1] }
+        } catch { }
+    }
+    $attempts++
+    $attempts | Out-File -FilePath $script:AttemptsFile -Encoding UTF8 -Force
+
+    if ($script:Failures -gt 0 -and $attempts -lt $script:MaxAttempts) {
+        Write-Log "Attempt $attempts of $($script:MaxAttempts) had $($script:Failures) failure(s). Leaving the completion marker unwritten so the payload retries on the next boot." 'WARN'
+        Write-Log "Log: $($script:LogFile)"
+        exit 1
+    }
+
+    if ($script:Failures -gt 0) {
+        Write-Log "Attempt $attempts of $($script:MaxAttempts) still has $($script:Failures) failure(s). Recording the marker so the payload stops retrying - inspect the log and re-run with -Force after fixing the cause." 'ERROR'
+    }
+
     $markerText = @(
         "completed=$(Get-Date -Format 'o')",
         "failures=$($script:Failures)",
+        "attempts=$attempts",
         "computer=$env:COMPUTERNAME"
     ) -join "`r`n"
     $markerText | Out-File -FilePath $script:Marker -Encoding UTF8 -Force
     Write-Log "Marker written to $script:Marker"
     Write-Log "Log: $($script:LogFile)"
 
+    if ($script:Failures -gt 0) { exit 1 }
     exit 0
 } catch {
     Write-Log "UNHANDLED ERROR: $_" 'ERROR'

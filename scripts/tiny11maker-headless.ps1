@@ -83,6 +83,9 @@ param (
     [Parameter(Mandatory=$false, HelpMessage="Skip cleanup of temporary files")]
     [switch]$SkipCleanup,
 
+    [Parameter(Mandatory=$false, HelpMessage="Start the build even when the scratch volume is below the recommended free space. The default is to fail fast, before the media is modified.")]
+    [switch]$SkipDiskCheck,
+
     [Parameter(Mandatory=$false, HelpMessage="Expected edition name, e.g. 'Windows 11 IoT Enterprise LTSC'. When set, -INDEX is treated as a hint: the image is located by name on the ISO and the index is corrected to match. Required for LTSC media, whose image order differs from the consumer ISO.")]
     [string]$ExpectedEdition,
 
@@ -134,6 +137,10 @@ $tiny11Dir = "$ScratchDisk\tiny11"
 $outputISO = "$PSScriptRoot\tiny11.iso"
 $logFile = "$PSScriptRoot\tiny11_$(Get-Date -Format yyyyMMdd_HHmmss).log"
 
+# Shared mechanics: logging, prerequisites, cleanup, ISO gates. Dot-sourced so the
+# functions run in this script scope and see $logFile and $scratchDir.
+. "$PSScriptRoot\image-common.ps1"
+
 #---------[ Gaming profile (optional) ]---------
 # The profile engine is data-driven and is dot-sourced only when -GamingProfile is set,
 # so a plain Standard build is completely unaffected.
@@ -151,14 +158,6 @@ if ($GamingProfile) {
 }
 
 #---------[ Functions ]---------#
-function Write-Log {
-    param([string]$Message, [string]$Level = "INFO")
-    $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
-    $logMessage = "[$timestamp] [$Level] $Message"
-    Write-Output $logMessage
-    Add-Content -Path $logFile -Value $logMessage -ErrorAction SilentlyContinue
-}
-
 function Write-IsoAnswerFile {
     # Copies the unattend template to $Destination, rewriting the /IMAGE/INDEX
     # placeholder so the edition chosen with -INDEX is the one that actually gets
@@ -281,46 +280,6 @@ function Remove-RegistryValue {
     } catch {
         Write-Log "Registry value not found or error: $path" "WARN"
     }
-}
-
-function Test-Prerequisites {
-    Write-Log "Checking prerequisites..."
-    
-    # Check admin rights
-    $adminSID = New-Object System.Security.Principal.SecurityIdentifier("S-1-5-32-544")
-    $adminGroup = $adminSID.Translate([System.Security.Principal.NTAccount])
-    $myWindowsID = [System.Security.Principal.WindowsIdentity]::GetCurrent()
-    $myWindowsPrincipal = New-Object System.Security.Principal.WindowsPrincipal($myWindowsID)
-    $adminRole = [System.Security.Principal.WindowsBuiltInRole]::Administrator
-    
-    if (-not $myWindowsPrincipal.IsInRole($adminRole)) {
-        Write-Log "Script must run as Administrator!" "ERROR"
-        throw "Administrative privileges required"
-    }
-    
-    # Check ISO mount
-    if (-not (Test-Path "$DriveLetter\sources\boot.wim")) {
-        Write-Log "boot.wim not found at $DriveLetter\sources\" "ERROR"
-        throw "Invalid Windows 11 ISO mount point"
-    }
-    
-    # Check for install.wim or install.esd
-    if (-not (Test-Path "$DriveLetter\sources\install.wim") -and -not (Test-Path "$DriveLetter\sources\install.esd")) {
-        Write-Log "No install.wim or install.esd found" "ERROR"
-        throw "Windows installation files not found"
-    }
-    
-    # Check disk space (minimum 15GB recommended)
-    $disk = Get-PSDrive -Name $ScratchDisk[0] -ErrorAction SilentlyContinue
-    if ($disk) {
-        $freeGB = [math]::Round($disk.Free / 1GB, 2)
-        Write-Log "Available space on ${ScratchDisk}: ${freeGB}GB"
-        if ($freeGB -lt 15) {
-            Write-Log "Low disk space warning: ${freeGB}GB (15GB+ recommended)" "WARN"
-        }
-    }
-    
-    Write-Log "Prerequisites check passed"
 }
 
 function Initialize-Directories {
@@ -1135,26 +1094,10 @@ function Create-TinyISO {
         }
     }
     
-    # Determine oscdimg.exe location
-    $hostArchitecture = $Env:PROCESSOR_ARCHITECTURE
-    $ADKDepTools = "C:\Program Files (x86)\Windows Kits\10\Assessment and Deployment Kit\Deployment Tools\$hostArchitecture\Oscdimg"
-    $localOSCDIMGPath = "$PSScriptRoot\oscdimg.exe"
-    
-    if (Test-Path "$ADKDepTools\oscdimg.exe") {
-        Write-Log "Using oscdimg.exe from Windows ADK"
-        $OSCDIMG = "$ADKDepTools\oscdimg.exe"
-    } else {
-        Write-Log "ADK not found, downloading oscdimg.exe..."
-        $url = "https://msdl.microsoft.com/download/symbols/oscdimg.exe/3D44737265000/oscdimg.exe"
-        
-        if (-not (Test-Path $localOSCDIMGPath)) {
-            Invoke-WebRequest -Uri $url -OutFile $localOSCDIMGPath -UseBasicParsing
-            Write-Log "Downloaded oscdimg.exe"
-        }
-        
-        $OSCDIMG = $localOSCDIMGPath
-    }
-    
+    Assert-IsoBuildInputs -Root $tiny11Dir
+
+    $OSCDIMG = Resolve-Oscdimg -ScriptRoot $PSScriptRoot
+
     # ---- ISO container --------------------------------------------------------
     # -u2        ISO9660 + Joliet + UDF, the layout Microsoft's own retail media
     #            uses. ISO9660 alone cannot hold a >4 GB file, so the UDF layer is
@@ -1166,14 +1109,10 @@ function Create-TinyISO {
     Write-Log "Building bootable ISO (this may take 5-10 minutes)..."
     & $OSCDIMG '-m' '-o' '-u2' '-udfver150' `
         "-bootdata:2#p0,e,b$tiny11Dir\boot\etfsboot.com#pEF,e,b$tiny11Dir\efi\microsoft\boot\efisys.bin" `
-        $tiny11Dir $outputISO | Out-Null
+        $tiny11Dir $outputISO
+    $oscdimgExit = $LASTEXITCODE
     
-    if (Test-Path $outputISO) {
-        $isoSize = [math]::Round((Get-Item $outputISO).Length / 1GB, 2)
-        Write-Log "ISO created successfully: $outputISO (${isoSize}GB)"
-    } else {
-        throw "ISO creation failed"
-    }
+    Assert-IsoResult -Path $outputISO -ExitCode $oscdimgExit
 }
 
 function Write-BuildInfo {
@@ -1315,7 +1254,7 @@ try {
         Write-Log "Gaming groups OFF: $(if ($offGroups.Count -gt 0) { $offGroups -join ', ' } else { '(none)' })"
     }
     
-    Test-Prerequisites
+    Test-BuildPrerequisites -DriveLetter $DriveLetter -ScratchDisk $ScratchDisk -MinimumFreeGB 15 -BuildName 'Standard' -SkipDiskCheck:$SkipDiskCheck
     
     Resolve-ImageIndex
     
@@ -1384,6 +1323,7 @@ try {
     }
 
     Dismount-AndExport
+    Assert-ExportedImage -ImagePath $wimFilePath -ScratchDisk $ScratchDisk
     Process-BootImage
     Create-TinyISO
     Write-BuildInfo -OutputPath "$PSScriptRoot\tiny11-buildinfo.json"
@@ -1407,17 +1347,12 @@ try {
     Write-Log "FATAL ERROR: $_" "ERROR"
     Write-Log "Stack trace: $($_.ScriptStackTrace)" "ERROR"
     
-    # Emergency cleanup
-    try {
-        Get-WindowsImage -Mounted | ForEach-Object {
-            Write-Log "Emergency dismount: $($_.Path)" "WARN"
-            Dismount-WindowsImage -Path $_.Path -Discard -ErrorAction SilentlyContinue
-        }
-        
-        Unload-RegistryHives -ErrorAction SilentlyContinue
-    } catch {
-        Write-Log "Emergency cleanup failed: $_" "ERROR"
-    }
+    # Emergency cleanup: only the state this build owns.
+    #
+    # The old block walked the machine's mounted-image list and discarded every mount on
+    # the machine, so one failed build killed a parallel build's mounted image. The
+    # shared helper dismounts only $scratchDir and unloads only hives that are loaded.
+    Invoke-EmergencyCleanup -MountPaths @($scratchDir) -Hives @('zCOMPONENTS', 'zDEFAULT', 'zNTUSER', 'zSOFTWARE', 'zSYSTEM')
     
     exit 1
 }

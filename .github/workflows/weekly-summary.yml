@@ -54,6 +54,7 @@ jobs:
               "build-tiny11-core.yml",
               "build-tiny11-core-gaming.yml",
               "build-tiny11-ltsc.yml",
+              "build-tiny11-standard-gaming.yml",
               "build-tiny11-core-ltsc.yml",
           ]
 

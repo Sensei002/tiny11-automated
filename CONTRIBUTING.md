@@ -67,19 +67,23 @@ Get-Command oscdimg  # Or internet connection to download
 
 ```
 tiny11-automated/
-├── .github/
-│   └── workflows/          # GitHub Actions CI/CD
-│       ├── build-tiny11.yml
-│       ├── build-tiny11-core.yml
-│       └── build-nano11.yml
+├── .github/workflows/       # 7 build workflows, tests, update watcher
+├── config/                  # Gaming, essentials, and local build profiles
+├── local/                   # WPF GUI and its testable helper library
 ├── scripts/
-│   ├── tiny11maker-headless.ps1      # Automated version
-│   ├── tiny11coremaker-headless.ps1  # Core automated
-│   └── nano11builder-headless.ps1    # Nano automated
+│   ├── image-common.ps1               # Shared logging, cleanup, ISO checks
+│   ├── tiny11maker-headless.ps1       # Standard
+│   ├── tiny11coremaker-headless.ps1   # Core
+│   ├── nano11builder-headless.ps1     # Nano
+│   ├── gaming-profile.ps1             # Gaming profile engine
+│   ├── apply-latest-lcu.ps1           # Cumulative-update slipstreaming
+│   └── release_detector.py            # Version-matrix detection
+├── tests/                   # Pester and pytest suites
 ├── autounattend.xml         # OOBE bypass for Standard/Core
 ├── autounattend-nano.xml    # OOBE bypass for Nano
 ├── README.md
-├── SOURCEFORGE_README.md
+├── ROADMAP.md
+├── LICENSE
 └── .gitignore
 ```
 

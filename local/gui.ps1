@@ -506,6 +506,9 @@ $script:State = @{
     Process      = $null
     LogPath      = ''
     LogOffset    = 0
+    ErrOffset    = 0
+    BuildPlan    = $null
+    Cancelled    = $false
     Timer        = $null
     LastOutput   = ''
 }
@@ -887,8 +890,31 @@ function Read-LogChunk {
     }
 }
 
+function Read-ErrorChunk {
+    # The builder writes diagnostics through Write-Log (host stream), but DISM,
+    # reg.exe and the networking cmdlets write to stderr. That file was never read,
+    # so a build could fail with the reason only in build-*.log.err, which nothing
+    # in the window pointed at.
+    $path = "$($script:State.LogPath).err"
+    if (-not $script:State.LogPath) { return '' }
+    if (-not (Test-Path -LiteralPath $path)) { return '' }
+
+    try {
+        $text = [System.IO.File]::ReadAllText($path)
+    } catch {
+        return ''
+    }
+
+    if ($text.Length -le $script:State.ErrOffset) { return '' }
+    $new = $text.Substring($script:State.ErrOffset)
+    $script:State.ErrOffset = $text.Length
+    return $new
+}
+
 function Update-Log {
     $chunk = Read-LogChunk
+    $errors = Read-ErrorChunk
+    if ($errors) { $chunk += "`r`n[stderr] " + $errors }
     if (-not $chunk) { return }
     $controls['LogBox'].AppendText($chunk)
     $controls['LogBox'].ScrollToEnd()
@@ -902,8 +928,20 @@ function Complete-Build {
     $code = -1
     try { $code = $script:State.Process.ExitCode } catch { $code = -1 }
 
+    # The last lines can land between the final timer tick and process exit.
+    Update-Log
+    $script:State.BuildPlan = $null
+
     Set-KeepAwake -On $false
     Set-Busy $false
+
+    if ($script:State.Cancelled) {
+        # A killed process still raises Exited, and the raw exit code from
+        # taskkill reads like a build failure. The user already knows better.
+        $controls['StatusText'].Text = 'Build cancelled'
+        $controls['OpenFolderButton'].Visibility = 'Collapsed'
+        return
+    }
 
     if ($code -eq 0) {
         $controls['StatusText'].Text = 'Build complete'
@@ -958,7 +996,7 @@ function Start-Build {
         skip_cleanup         = $false
         enable_dotnet35      = $false
         remove_defender      = $false
-        account_setup        = 'auto-admin'
+        account_setup        = 'classic'
         hags                 = 'on'
         ltsc_edition         = ''
         gaming_groups        = @{}
@@ -1048,6 +1086,9 @@ function Start-Build {
     $controls['LogPathLabel'].Text = Split-Path -Leaf $logPath
     $script:State.LogPath = $logPath
     $script:State.LogOffset = 0
+    $script:State.ErrOffset = 0
+    $script:State.BuildPlan = $plan
+    $script:State.Cancelled = $false
     $script:State.LastOutput = ''
 
     Set-KeepAwake -On $true
@@ -1063,6 +1104,32 @@ function Start-Build {
     $controls['OpenFolderButton'].Visibility = 'Collapsed'
 
     $script:State.Timer.Start()
+}
+
+function Clear-CancelledBuild {
+    # A killed process never reaches its own cleanup. Dismount only the images
+    # under this build's scratch root: other mounts on the machine belong to
+    # somebody else.
+    $plan = $script:State.BuildPlan
+    if (-not $plan) { return }
+    $scratchRoot = [string]$plan.ScratchRoot
+
+    try {
+        Get-WindowsImage -Mounted -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -and $_.Path.StartsWith($scratchRoot, [System.StringComparison]::OrdinalIgnoreCase) } |
+            ForEach-Object {
+                Write-Host "Dismounting $($_.Path) left by the cancelled build"
+                Dismount-WindowsImage -Path $_.Path -Discard -ErrorAction SilentlyContinue | Out-Null
+            }
+    } catch { }
+
+    foreach ($hive in @('zCOMPONENTS', 'zDEFAULT', 'zNTUSER', 'zSOFTWARE', 'zSYSTEM')) {
+        try {
+            if (Test-Path -LiteralPath "HKLM:\$hive") { reg unload "HKLM\$hive" 2>$null | Out-Null }
+        } catch { }
+    }
+
+    $script:State.BuildPlan = $null
 }
 
 #---------[ Wiring ]---------#
@@ -1115,9 +1182,13 @@ $controls['CancelButton'].Add_Click({
     # cancel it from.
     try { & taskkill.exe /PID $script:State.Process.Id /T /F 2>&1 | Out-Null } catch { }
     $controls['StatusText'].Text = 'Cancelling...'
+    $script:State.Cancelled = $true
+    Clear-CancelledBuild
     $script:State.Timer.Stop()
+    Update-Log
     Set-Busy $false
     Set-KeepAwake -On $false
+    $controls['StatusText'].Text = 'Build cancelled'
 })
 $controls['OpenFolderButton'].Add_Click({
     $target = [string]$controls['OpenFolderButton'].Tag

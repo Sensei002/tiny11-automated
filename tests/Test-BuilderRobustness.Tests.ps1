@@ -16,10 +16,11 @@
        SilentlyContinue does not suppress those, so it escaped the cleanup
        function and hit the script-level catch as FATAL.
 
-    2. Write-Log writes to the success stream, so Remove-TreeForcefully returned
-       [log lines..., bool]. A non-empty array is always true, so the graceful
-       "could not delete, keep the original WinSxS" fallback was unreachable -
-       and the Rename-Item that followed would have thrown anyway.
+    2. Write-Log used to write to the success stream, so Remove-TreeForcefully
+       returned [log lines..., bool]. A non-empty array is always true, so the
+       graceful "could not delete, keep the original WinSxS" fallback was
+       unreachable. Logging is on the host stream now; these tests pin that the
+       delete path still reports a single boolean.
 
     These checks are line scans over the whole file on purpose: extracting a
     single function body with a regex is fragile here (the code contains
@@ -72,17 +73,16 @@ Describe 'WinSxS cleanup cannot kill the build' {
         $block = Get-ScriptBlock -StartPattern '^function Test-TreeRemoved \{'
         $block.Count | Should -BeGreaterThan 5
         $text = $block -join "`n"
-        # @(...) collects the log lines, [-1] takes the boolean.
-        $text | Should -Match '@\(Remove-TreeForcefully'
-        $text | Should -Match '\$result\[-1\]'
+        # Logging no longer reaches the pipeline, so there is nothing to unwrap.
+        $text | Should -Match 'return \(Remove-TreeForcefully'
+        $text | Should -Not -Match '@\(Remove-TreeForcefully'
+        $text | Should -Not -Match '\$result\[-1\]'
     }
 
-    It 'has no bare call to Remove-TreeForcefully anywhere else' {
+    It 'never tests Remove-TreeForcefully directly in a condition' {
         $bare = @($lines | Where-Object {
-            $_ -match 'Remove-TreeForcefully' -and
-            $_ -notmatch '^\s*#' -and
-            $_ -notmatch 'function\s+Remove-TreeForcefully' -and
-            $_ -notmatch '@\(Remove-TreeForcefully'
+            $_ -match '^\s*if\s*\(.*Remove-TreeForcefully' -and
+            $_ -notmatch '^\s*#'
         })
         $bare.Count | Should -Be 0
     }

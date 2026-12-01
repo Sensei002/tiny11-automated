@@ -73,10 +73,9 @@ engine is only dot-sourced when the switch is present.
 Everything below lives in [`config/gaming_profile.json`](config/gaming_profile.json).
 Group names match the workflow input names exactly.
 
-> **Input budget.** `workflow_dispatch` allows at most 25 inputs, and this workflow is
-> now at 25 (10 inherited from Core, 15 gaming). A new group can no longer be exposed as
-> a toggle without removing one — fold new tweaks into an existing group, or move the
-> toggle surface to a config file.
+> **Input budget.** `build-tiny11-core-gaming.yml` declares 14 inputs. The per-group
+> toggles are composed into a single `gaming_groups` input, so adding a group does not
+> add another workflow input. Keep the declared surface small; GitHub's hard limit is 25.
 
 ### Power & CPU
 
@@ -336,8 +335,8 @@ install, and bakes the result into the image.
 
 **It has no toggle.** There is no group flag, no `-GamingGroups` key and no workflow
 input — a Core-Gaming build always applies it, the same way it always removes Defender.
-That is deliberate: the workflow is at GitHub's 25-input
-cap, and this is meant to be part of what Core-Gaming *is*, not an option.
+That is deliberate: this is meant to be part of what Core-Gaming *is*, not an
+option, and every extra toggle costs a workflow input.
 
 Everything lives in [`config/essentials_profile.json`](config/essentials_profile.json).
 Every entry carries the name of the checkbox it implements, so the file can be diffed

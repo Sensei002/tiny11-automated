@@ -114,7 +114,7 @@
         { "key": "windows_version", "label": "Windows version", "type": "text", "default": "26H2", "help": "Label only - the real build is read from the ISO." },
         { "key": "image_index", "label": "Edition", "type": "imageIndex", "default": "1" },
         { "key": "language", "label": "Language", "type": "language", "default": "English (United States)" },
-        { "key": "account_setup", "label": "Account setup", "type": "choice", "default": "auto-admin", "param": "AccountSetup", "paramType": "string",
+        { "key": "account_setup", "label": "Account setup", "type": "choice", "default": "classic", "param": "AccountSetup", "paramType": "string",
           "options": [
             { "value": "auto-admin", "label": "Auto admin - skip OOBE, pre-create 'Admin'" },
             { "value": "classic", "label": "Classic - run OOBE and choose your own name" }
@@ -145,7 +145,7 @@
         { "key": "language", "label": "Language", "type": "language", "default": "English (United States)" },
         { "key": "enable_dotnet35", "label": "Enable .NET Framework 3.5", "type": "bool", "default": false, "param": "ENABLE_DOTNET35", "paramType": "switch", "help": "Needed by some older games and line-of-business apps." },
         { "key": "remove_defender", "label": "Remove Windows Defender entirely", "type": "bool", "default": false, "param": "RemoveDefender", "paramType": "switch", "help": "The standard Core build only disables Defender. This deletes it." },
-        { "key": "account_setup", "label": "Account setup", "type": "choice", "default": "auto-admin", "param": "AccountSetup", "paramType": "string",
+        { "key": "account_setup", "label": "Account setup", "type": "choice", "default": "classic", "param": "AccountSetup", "paramType": "string",
           "options": [
             { "value": "auto-admin", "label": "Auto admin - skip OOBE, pre-create 'Admin'" },
             { "value": "classic", "label": "Classic - run OOBE and choose your own name" }
@@ -186,7 +186,7 @@
             { "value": "leave", "label": "Leave - keep the Core default" }
           ] },
         { "key": "enable_dotnet35", "label": "Enable .NET Framework 3.5", "type": "bool", "default": false, "param": "ENABLE_DOTNET35", "paramType": "switch", "help": "Needed by some older games." },
-        { "key": "account_setup", "label": "Account setup", "type": "choice", "default": "auto-admin", "param": "AccountSetup", "paramType": "string",
+        { "key": "account_setup", "label": "Account setup", "type": "choice", "default": "classic", "param": "AccountSetup", "paramType": "string",
           "options": [
             { "value": "auto-admin", "label": "Auto admin - skip OOBE, pre-create 'Admin'" },
             { "value": "classic", "label": "Classic - run OOBE and choose your own name" }
@@ -249,7 +249,7 @@
       "derivedNote": "The image index comes from the LTSC catalogue entry, not from a form field: LTSC media numbers its images differently from the consumer ISO, and the builder re-checks the name via -ExpectedEdition anyway.",
       "inputs": [
         { "key": "ltsc_edition", "label": "LTSC edition", "type": "ltscEdition", "default": "Windows 11 IoT Enterprise LTSC", "param": "ExpectedEdition", "paramType": "string", "help": "Also decides the image index, because LTSC media orders its images differently." },
-        { "key": "account_setup", "label": "Account setup", "type": "choice", "default": "auto-admin", "param": "AccountSetup", "paramType": "string",
+        { "key": "account_setup", "label": "Account setup", "type": "choice", "default": "classic", "param": "AccountSetup", "paramType": "string",
           "options": [
             { "value": "auto-admin", "label": "Auto admin - skip OOBE, pre-create 'Admin'" },
             { "value": "classic", "label": "Classic - run OOBE and choose your own name" }
@@ -284,7 +284,7 @@
         { "key": "ltsc_edition", "label": "LTSC edition", "type": "ltscEdition", "default": "Windows 11 IoT Enterprise LTSC", "param": "ExpectedEdition", "paramType": "string", "help": "Also decides the image index, because LTSC media orders its images differently." },
         { "key": "enable_dotnet35", "label": "Enable .NET Framework 3.5", "type": "bool", "default": false, "param": "ENABLE_DOTNET35", "paramType": "switch", "help": "Needed by some older games and line-of-business apps." },
         { "key": "remove_defender", "label": "Remove Windows Defender entirely", "type": "bool", "default": false, "param": "RemoveDefender", "paramType": "switch", "help": "The standard Core build only disables Defender. This deletes it." },
-        { "key": "account_setup", "label": "Account setup", "type": "choice", "default": "auto-admin", "param": "AccountSetup", "paramType": "string",
+        { "key": "account_setup", "label": "Account setup", "type": "choice", "default": "classic", "param": "AccountSetup", "paramType": "string",
           "options": [
             { "value": "auto-admin", "label": "Auto admin - skip OOBE, pre-create 'Admin'" },
             { "value": "classic", "label": "Classic - run OOBE and choose your own name" }

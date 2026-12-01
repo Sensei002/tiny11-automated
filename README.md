@@ -479,7 +479,10 @@ tiny11-automated/
 │   ├── gaming_profile_compatible.json  # 🧩 Compatibility-first preset
 │   ├── gaming_power_settings.json      # 🎮 Power scheme + bcdedit definition
 │   └── essentials_profile.json         # 🎮 Debloat pass, one entry per checkbox
+├── local/                     # WPF GUI, profiles and testable helpers
+├── tests/                     # Pester and pytest suites
 ├── scripts/
+│   ├── image-common.ps1                  # 🧱 Shared logging, cleanup and ISO checks
 │   ├── tiny11maker-headless.ps1          # ✨ Automated Standard (+ -GamingProfile)
 │   ├── tiny11coremaker-headless.ps1      # ✨ Automated Core (+ -GamingProfile)
 │   ├── nano11builder-headless.ps1        # ✨ Automated Nano
@@ -499,6 +502,7 @@ tiny11-automated/
 ├── SECURITY.md                 # Security policy
 ├── ROADMAP.md                  # Project roadmap
 ├── README.md                   # This file
+├── requirements.txt            # Python dependencies for the release tooling
 └── LICENSE                     # MIT License
 ```
 

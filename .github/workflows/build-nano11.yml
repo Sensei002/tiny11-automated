@@ -62,6 +62,12 @@ env:
   ARIA2C_SPLIT: '16'
   POWERSHELL_TELEMETRY_OPTOUT: '1'
 
+concurrency:
+  # One build per workflow and ref. A second dispatch waits instead of killing a
+  # 40-minute image build that is already halfway through.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-nano11:
     runs-on: windows-latest
