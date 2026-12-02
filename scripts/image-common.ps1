@@ -259,13 +259,12 @@ function Assert-ExportedImage {
         throw "$([System.IO.Path]::GetFileName($ImagePath)) is only ${imageMB}MB - it looks truncated. Refusing to publish."
     }
 
-    if (-not $SkipIntegrityCheck -and $ImagePath -notmatch '\.esd$') {
-        Write-Log 'Checking image container integrity...'
-        & dism.exe /English /CheckIntegrity "/ImageFile:$ImagePath" | Out-Null
-        if ($LASTEXITCODE -ne 0) {
-            throw "DISM /CheckIntegrity failed (exit $LASTEXITCODE) on $ImagePath. Refusing to publish a damaged image."
-        }
-    }
+    # Integrity is checked by the mount below, not by a separate /CheckIntegrity
+    # call. DISM accepts /CheckIntegrity only as a modifier of capture, export,
+    # mount and commit; on its own it exits 87 (ERROR_INVALID_PARAMETER) whether
+    # or not the image is damaged. Paired with the mount, it stops the mount when
+    # DISM detects corruption. A recovery-compressed .esd does not take the
+    # modifier, so for those the read-only mount is the whole check.
 
     $verifyDir = Join-Path $ScratchDisk 'tiny11-verify'
     if (Test-Path -LiteralPath $verifyDir) {
@@ -273,13 +272,20 @@ function Assert-ExportedImage {
     }
     New-Item -Path $verifyDir -ItemType Directory -Force | Out-Null
 
+    $mountArgs = @('/English', '/Mount-Image', "/ImageFile:$ImagePath", '/Index:1', "/MountDir:$verifyDir", '/ReadOnly')
+    if ($SkipIntegrityCheck) {
+        Write-Log 'Image integrity check skipped (-SkipIntegrityCheck)' 'WARN'
+    } elseif ($ImagePath -notmatch '\.esd$') {
+        $mountArgs += '/CheckIntegrity'
+    }
+
     $mounted = $false
     try {
         # Index 1: every exporter re-exports a single index, so the committed file
         # never contains the user's original index (say 6).
-        & dism.exe /English /Mount-Image "/ImageFile:$ImagePath" /Index:1 "/MountDir:$verifyDir" /ReadOnly | Out-Null
+        & dism.exe @mountArgs | Out-Null
         if ($LASTEXITCODE -ne 0) {
-            throw "DISM could not mount the exported image (exit $LASTEXITCODE). Windows Setup would fail while applying it."
+            throw "DISM could not mount the exported image (exit $LASTEXITCODE). It is corrupt or not a usable WIM; Windows Setup would fail while applying it."
         }
         $mounted = $true
 
@@ -296,6 +302,15 @@ function Assert-ExportedImage {
         if ($mounted) {
             & dism.exe /English /Unmount-Image "/MountDir:$verifyDir" /Discard | Out-Null
         }
+        # A mount DISM refused leaves its scratch mount directory behind, and the
+        # next attempt pre-creates nothing - it would then fail on a non-empty
+        # directory rather than on the real reason. Dismount anything the verify
+        # path still owes before deleting it.
+        try {
+            if (@(Get-WindowsImage -Mounted -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $verifyDir }).Count -gt 0) {
+                Dismount-WindowsImage -Path $verifyDir -Discard -ErrorAction SilentlyContinue | Out-Null
+            }
+        } catch { }
         Remove-Item -LiteralPath $verifyDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }

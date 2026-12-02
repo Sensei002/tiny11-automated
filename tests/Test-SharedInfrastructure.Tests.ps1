@@ -83,8 +83,12 @@ Describe 'Shared builder infrastructure' {
 
     It 'verifies the exported image before assembling the ISO' {
         $common | Should -Match 'function Assert-ExportedImage'
-        $common | Should -Match '/CheckIntegrity'
         $common | Should -Match 'winre\.wim'
+        # /CheckIntegrity is a modifier, not a command. Passing it alone exits 87
+        # on a healthy image - which is exactly what failed three builds in CI.
+        $common | Should -Not -Match "dism\.exe /English /CheckIntegrity"
+        $common | Should -Match "\$mountArgs \+= '/CheckIntegrity'"
+        $common | Should -Match '& dism\.exe @mountArgs'
         foreach ($builder in $builders) {
             if ($builder.Name -eq 'Core') {
                 # Core still owns a stricter check: it also warns when a zeroed
