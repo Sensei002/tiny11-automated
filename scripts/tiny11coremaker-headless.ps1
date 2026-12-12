@@ -57,16 +57,16 @@
     nag. That is not group-controlled and cannot be turned off with -GamingGroups -
     build a plain Core image if you want it kept.
 
-    Windows Update is handled by -WindowsUpdateMode and applies to every Core build,
-    not just Core-Gaming. The default is 'paused': the whole update stack stays
-    installed and a pause window is written that expires in the year 3000. 'live'
-    leaves Windows Update exactly as Microsoft ships it, and 'removed' is the old
-    non-serviceable behaviour. See GAMING.md.
+    Windows Update is handled by -WindowsUpdateMode. Plain Core builds default to
+    'paused'; Core-Gaming builds default to 'live' unless a mode is explicitly passed.
+    'live' leaves Windows Update exactly as Microsoft ships it, 'paused' writes a
+    year-3000 pause window, and 'removed' is the old non-serviceable behaviour.
+    See GAMING.md.
 
     A Core-Gaming build also ALWAYS applies the essentials pass defined in
     config/essentials_profile.json - the post-install debloat list (activity
-    history, BitLocker auto-encryption, delivery optimization, location, telemetry,
-    WPBT, OneDrive, Windows AI, the right-click/Start menu layouts, and a long list
+    history, BitLocker auto-encryption, location, telemetry, WPBT, OneDrive, Windows AI,
+    the right-click/Start menu layouts, and a long list
     of services moved to manual or disabled). Like the Defender removal it has no
     group flag and no workflow input: it is part of what Core-Gaming means. See the
     Essentials section of GAMING.md.
@@ -184,10 +184,16 @@ param (
     [ValidateSet('on', 'off', 'leave')]
     [string]$HagsMode = 'on',
 
-    [Parameter(Mandatory=$false, HelpMessage="What the finished image does about Windows Update. 'paused' (default) keeps the entire update stack intact and writes a pause window that expires in the year 3000; 'live' leaves Windows Update exactly as Microsoft ships it; 'removed' disables the services, deletes the client binaries and strips the scheduling tasks, which makes the image non-serviceable. See GAMING.md.")]
+    [Parameter(Mandatory=$false, HelpMessage="What the finished image does about Windows Update. Plain Core defaults to 'paused'; Core-Gaming defaults to 'live' unless explicitly overridden. 'live' leaves Windows Update as Microsoft ships it; 'paused' writes a year-3000 pause window; 'removed' disables services, deletes client binaries and strips scheduling tasks. See GAMING.md.")]
     [ValidateSet('paused', 'live', 'removed')]
     [string]$WindowsUpdateMode = 'paused'
 )
+
+# Core-Gaming should not inherit the plain Core pause default. An explicit caller
+# choice still wins, so -WindowsUpdateMode paused remains available when intentional.
+if ($GamingProfile -and -not $PSBoundParameters.ContainsKey('WindowsUpdateMode')) {
+    $WindowsUpdateMode = 'live'
+}
 
 #---------[ Error Handling ]---------
 $ErrorActionPreference = "Stop"
