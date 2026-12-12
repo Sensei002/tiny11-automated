@@ -373,7 +373,7 @@
       "workflow": "build-tiny11-core-gaming.yml",
       "builder": "scripts/tiny11coremaker-headless.ps1",
       "outputIso": "tiny11-core.iso",
-      "description": "Core plus the AtlasOS-style gaming profile: latency-first power plan, security mitigations off, Xbox stack removed. Always removes Defender. Windows Update ships intact but paused until 3000 unless you uncheck that.",
+      "description": "Core plus the AtlasOS-style gaming profile: latency-first power plan, security mitigations off, Xbox stack removed. Always removes Defender. Windows Update remains active with stock policies and automatic-restart behavior.",
       "inputs": [
         {
           "key": "windows_version",
@@ -474,7 +474,7 @@
         "GamingProfile": "@static:switch",
         "GamingGroups": "gaming_groups:hashtable",
         "HagsMode": "hags:string",
-        "WindowsUpdateMode": "pause_windows_update:updateMode"
+        "WindowsUpdateMode": "@static:live"
       }
     },
     {
