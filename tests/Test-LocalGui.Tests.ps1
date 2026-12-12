@@ -154,6 +154,19 @@ Describe 'Parameter mapping' {
             $map.PSObject.Properties['SCRATCH'] | Should -Not -BeNullOrEmpty -Because "$($variant.id) must pass -SCRATCH"
         }
     }
+
+    It 'supports fixed string values in static mappings while preserving static switches' {
+        $variant = [pscustomobject]@{
+            id = 'core-gaming-test'
+            paramMap = [pscustomobject]@{
+                GamingProfile = '@static:switch'
+                WindowsUpdateMode = '@static:live'
+            }
+        }
+        $mapped = Map-BuildParameters -Variant $variant -Context @{}
+        $mapped.GamingProfile | Should -BeTrue
+        $mapped.WindowsUpdateMode | Should -Be 'live'
+    }
 }
 
 Describe 'Gaming profile groups' {
