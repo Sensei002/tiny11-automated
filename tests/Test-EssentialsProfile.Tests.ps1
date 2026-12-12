@@ -113,7 +113,6 @@ Describe 'Essentials profile JSON' {
         $expected = @(
             'Activity History - Disable',
             'BitLocker - Disable',
-            'Delivery Optimization - Disable',
             'End Task With Right Click - Enable',
             'File Explorer Automatic Folder Discovery - Disable',
             'Hibernation - Disable',
@@ -138,18 +137,18 @@ Describe 'Essentials profile JSON' {
         }
     }
 
-    It 'accounts for all 20 ticked boxes - 17 essential plus 3 advanced' {
-        # The screenshot had exactly 20 boxes ticked. Coverage is computed from the data,
+    It 'accounts for all 19 remaining ticked boxes - 16 essential plus 3 advanced' {
+        # The source list now implements 19 selected items. Coverage is computed from the data,
         # so this asserts the real total rather than a number maintained by hand.
         $coverage = @(Get-EssentialsCoverage -Profile $profile)
         $items = @($coverage | ForEach-Object { $_.Item } | Select-Object -Unique)
 
-        $items.Count | Should -Be 20
+        $items.Count | Should -Be 19
 
         $inData = @($coverage | Where-Object { $_.Owner -eq 'data' } | ForEach-Object { $_.Item } | Select-Object -Unique)
         $elsewhere = @($coverage | Where-Object { $_.Owner -ne 'data' } | ForEach-Object { $_.Item } | Select-Object -Unique)
 
-        $inData.Count | Should -Be 17
+        $inData.Count | Should -Be 16
         $elsewhere.Count | Should -Be 3
     }
 
@@ -302,16 +301,16 @@ Describe 'Essentials engine' {
             $md | Should -Match '# Tiny11 Core-Gaming - Essentials pass'
             $md | Should -Match 'not toggleable'
 
-            # Coverage table first: 20 rows, one per ticked box.
+            # Coverage table first: 19 rows, one per implemented item.
             $md | Should -Match '## Coverage'
-            $md | Should -Match '20 item\(s\): 17 applied by this layer, 3 handled elsewhere'
+            $md | Should -Match '19 item\(s\): 16 applied by this layer, 3 handled elsewhere'
 
             $coverageRows = [regex]::Matches($md, '(?m)^\| \d+ \| ').Count
-            $coverageRows | Should -Be 20
+            $coverageRows | Should -Be 19
 
             # Detail section per item the layer writes, plus the offloaded ones.
             $itemSections = [regex]::Matches($md, '(?m)^### ').Count
-            $itemSections | Should -Be 17
+            $itemSections | Should -Be 16
             $md | Should -Match '## Handled elsewhere'
         } finally {
             if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Force }
