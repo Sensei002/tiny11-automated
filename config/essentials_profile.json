@@ -2,7 +2,7 @@
   "profile": "tiny11-essentials",
   "schemaVersion": 1,
   "description": "The post-install debloat pass, baked into the image. Every entry names the checkbox it implements so the file can be audited against the source list item by item. Applied only on a Core-Gaming build, and always on - there is no group toggle.",
-  "source": "Essential Tweaks + Advanced Tweaks, checked items only (17 + 3). The Customize Preferences column is cosmetic and is deliberately not implemented here.",
+  "source": "Essential Tweaks + Advanced Tweaks, checked items only (16 + 3). The Customize Preferences column is cosmetic and is deliberately not implemented here.",
   "hivePrefixes": {
     "SYSTEM": "HKLM\\zSYSTEM",
     "SOFTWARE": "HKLM\\zSOFTWARE",
@@ -43,23 +43,6 @@
       "type": "REG_DWORD",
       "value": "1",
       "note": "Blocks the automatic device encryption that 24H2 turns on by itself on modern hardware. The service is disabled separately, in services."
-    },
-    {
-      "item": "Delivery Optimization - Disable",
-      "hive": "SOFTWARE",
-      "path": "Policies\\Microsoft\\Windows\\DeliveryOptimization",
-      "name": "DODownloadMode",
-      "type": "REG_DWORD",
-      "value": "0",
-      "note": "0 = HTTP only, no peer-to-peer. No background uploader process."
-    },
-    {
-      "item": "Delivery Optimization - Disable",
-      "hive": "SOFTWARE",
-      "path": "Microsoft\\Windows\\CurrentVersion\\DeliveryOptimization\\Config",
-      "name": "DODownloadMode",
-      "type": "REG_DWORD",
-      "value": "0"
     },
     {
       "item": "End Task With Right Click - Enable",
