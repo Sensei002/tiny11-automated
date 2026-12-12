@@ -211,7 +211,7 @@ function Test-EssentialsProfile {
 function Get-EssentialsCoverage {
     <#
         The full list of ticked boxes, with the disposition of each. This is what makes
-        "all 20 are covered" checkable instead of asserted - the manifest and the tests
+        "all 19 selected items are covered" checkable instead of asserted - the manifest and the tests
         both read it.
     #>
     param($Profile)
