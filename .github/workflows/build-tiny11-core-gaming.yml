@@ -116,11 +116,6 @@ on:
           - 'required'
           - 'best-effort'
           - 'off'
-      pause_windows_update:
-        description: 'Keep the Windows Update stack installed but paused until the year 3000. Checked (default): nothing is removed, so Settings shows a real paused state and the revert script can resume it - the machine stays quiet without Windows trying to repair a broken stack. Unchecked: Windows Update behaves exactly like a stock Windows 11 install.'
-        type: boolean
-        required: false
-        default: true
 
       # ---------------- Gaming profile ----------------
       #
@@ -647,10 +642,9 @@ jobs:
           $hagsMode = "${{ github.event.inputs.hags }}"
           if ([string]::IsNullOrWhiteSpace($hagsMode)) { $hagsMode = 'on' }
 
-          # Paused is the default, so an unset input must mean paused rather than live.
-          $pauseUpdates = ("${{ github.event.inputs.pause_windows_update }}" -ne 'false')
+          # Core-Gaming always leaves Windows Update in its normal, active state.
+          # The plain Core workflow retains its own pause option.
           $windowsUpdateMode = 'live'
-          if ($pauseUpdates) { $windowsUpdateMode = 'paused' }
 
           Write-Output "=== Starting Tiny11 Core-Gaming Builder ==="
           Write-Output "ISO Drive: $($params.ISO)"
@@ -793,7 +787,7 @@ jobs:
             Hypervisor (hypervisorlaunchtype)          : off
 
           WINDOWS UPDATE
-            Mode: ${{ github.event.inputs.pause_windows_update == 'false' && 'live (stock Windows Update)' || 'paused until 3000-01-01' }}
+            Mode: live (stock Windows Update)
 
           Revert script inside the image:
             C:\Windows\Tiny11Gaming\Undo-GamingTweaks.ps1
@@ -1069,7 +1063,7 @@ jobs:
             | Gaming tweaks (full preset) | ${{ github.event.inputs.gaming_tweaks == 'false' && '❌' || '✅' }} |
             | CPU idle disabled (C-State 0) | ${{ github.event.inputs.disable_cpu_idle == 'true' && '✅' || '❌' }} |
             | HAGS | ${{ github.event.inputs.hags }} |
-            | Windows Update | ${{ github.event.inputs.pause_windows_update == 'false' && 'live' || 'paused until 3000-01-01' }} |
+            | Windows Update | live (stock) |
 
             ### ⚠️ Security Notice
             This image disables VBS / Memory Integrity, Credential Guard and the
@@ -1090,15 +1084,16 @@ jobs:
             - Telemetry, diagnostics, background apps
 
             ### 🔄 Windows Update
-            The update stack is **not removed**. It ships intact and paused until
-            3000-01-01, so Settings shows a real paused state instead of a broken one,
-            and `Undo-GamingTweaks.ps1` can resume it by clearing the pause keys.
+            The Windows Update stack, services, scheduled tasks and Settings page are
+            left intact. Core-Gaming applies no pause window, service lockdown, update
+            policy or custom Windows Update guard. Delivery Optimization also remains
+            available, and Windows keeps its normal automatic-restart behaviour.
 
-            Be aware that a Core image also minimises WinSxS, so resuming updates on
-            this build will most likely fail to install them. The pause exists to keep
-            the machine quiet and reversible — it is not a promise that the image can
-            be patched later. Build with `pause_windows_update` unchecked for stock
-            Windows Update behaviour.
+            **Core limitation:** this image minimizes WinSxS. Although Windows Update
+            is enabled and behaves normally at the client/policy level, the reduced
+            component store can prevent later cumulative updates, feature updates or
+            optional component servicing from installing successfully. This is not a
+            fully serviceable Windows image.
 
             ### 🔒 Checksums
 
