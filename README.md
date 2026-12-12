@@ -79,7 +79,7 @@ Real screenshots from a Tiny11 build — a near-empty, fast, bloat-free Windows 
 - 🛡️ **Enhanced Telemetry Blocking**: Stronger privacy protection with additional registry tweaks
 - 🎮 **VRAM Gaming Optimization**: Improved graphics performance through DirectX registry optimizations
 - ⚡ **Build-Specific Service Removal**: 4 services (Standard), 13 services (Core), 14 services (Nano)
-- ⏸️ **Windows Update Paused, Not Removed**: Core builds keep the update stack intact and ship it paused until 3000 (~300 MB stays, but the Settings page reports a real state and the revert script can undo it). Nano still removes the binaries
+- 🔄 **Windows Update by variant**: plain Core can pause the intact update stack; Core-Gaming leaves it enabled with stock policies and scheduled tasks; Nano removes the update client binaries
 
 **Total Additional Savings:**
 - Standard: ~120 MB
@@ -304,29 +304,29 @@ Siege on a CPU-bound machine.
 | **Power** | The **Atlas Power Scheme**, reproduced exactly. Verified against the live Atlas scheme, which turns out to be Ultimate Performance plus exactly two overrides. Adds the energy-performance preference and boost policy that HWP/CPPC CPUs actually act on, and no storage-link power saving. A C-State 0 tweak Atlas does *not* do is available behind its own toggle and is **off by default** — it caps the boost clock on some hardware |
 | **CPU** | Power throttling off, `SystemResponsiveness` = 10 (AtlasOS value) |
 | **Security** | VBS off · HVCI / Memory Integrity off · Credential Guard off · Spectre/Meltdown mitigations off · `hypervisorlaunchtype off` |
-| **Latency** | Nagle off · QoS reserved bandwidth 0 · Delivery Optimization P2P off · MPO off · mouse acceleration off · DXGI flip model on with VRR optimisation on · USB 3 link power management off |
+| **Latency** | Nagle off · QoS reserved bandwidth 0 · MPO off · mouse acceleration off · DXGI flip model on with VRR optimisation on · USB 3 link power management off |
 | **Device latency** | At first boot, on the live machine: **MSI interrupts** with high priority for GPU and NIC, NIC interrupt moderation off, RSS on, EEE / flow control / RSC / LSO off, USB and HID power management off. This is the layer that moves **1% lows** rather than average FPS — see [GAMING.md](GAMING.md#device-latency-and-1-lows) |
 | **Display** | Fullscreen Optimizations **off** (true fullscreen exclusive) |
 | **Window response** | Animations off, menu/hover delays 400 ms → 0, acrylic transparency off, and the app-close timeouts cut (20 s → 2 s) so windows open and close instantly |
 | **Behaviour** | Game Mode **off** (AtlasOS default) · Fast Startup off · Search indexing off · Bluetooth off · printing removed · background apps denied · visual effects off |
 | **Xbox** | Xbox Live Auth, Game Save, Networking, Accessory Management, Gaming Services removed |
-| **Essentials** | The post-install debloat pass, **baked in and always on**: activity history, BitLocker auto-encryption, delivery optimization, location, telemetry, WPBT, OneDrive, Windows AI, Widgets, Store recommendations, device companion apps, the classic right-click and Start layouts, plus **58 services** moved to manual or disabled. Takes a fresh install from ~100–115 processes to **50–65**. No toggle — see [GAMING.md](GAMING.md#the-essentials-pass) |
-| **Defender & Update** | Windows Defender / Security **removed outright** — always on for Core-Gaming, not a group toggle. Windows Update is **not removed**: the stack stays intact and ships paused until 3000, controlled by the `pause_windows_update` toggle. See [GAMING.md](GAMING.md#defender-is-removed-windows-update-is-paused-not-removed) |
+| **Essentials** | The post-install debloat pass, **baked in and always on**: activity history, BitLocker auto-encryption, location, telemetry, WPBT, OneDrive, Windows AI, Widgets, Store recommendations, device companion apps, the classic right-click and Start layouts, plus **58 services** moved to manual or disabled. Takes a fresh install from ~100–115 processes to **50–65**. No toggle — see [GAMING.md](GAMING.md#the-essentials-pass) |
+| **Defender & Update** | Windows Defender / Security **removed outright** — always on for Core-Gaming, not a group toggle. Windows Update and Delivery Optimization stay enabled with stock policies; the workflow applies no pause, service/task lockdown or automatic-restart suppression. See [GAMING.md](GAMING.md#defender-is-removed-core-gaming-leaves-windows-update-enabled) |
 
 Game runtimes (VC++, DirectX 9.0c, .NET Desktop) are deliberately **not** bundled — see
 [GAMING.md](GAMING.md#game-runtimes) for why and what to install yourself.
 
 ### How to build it
 
-**GitHub Actions** → run the **Build and Release Tiny11 Core-Gaming** workflow. It keeps
-every input from *Build and Release Tiny11 Core* and adds one toggle per group, so you
-can dial any of it back per build.
+**GitHub Actions** → run the **Build and Release Tiny11 Core-Gaming** workflow. It exposes
+the common media/account/build controls plus the gaming preset, C-State exception and
+HAGS choice. Windows Update is always left active with stock policies.
 
 **Locally:**
 
 ```powershell
-# Full Core-Gaming build (Defender removed; Windows Update ships paused until 3000)
-.\scripts\tiny11coremaker-headless.ps1 -ISO E -INDEX 6 -GamingProfile
+# Full Core-Gaming build (Defender removed; Windows Update remains stock/live)
+.\scripts\tiny11coremaker-headless.ps1 -ISO E -INDEX 6 -GamingProfile -WindowsUpdateMode live
 
 # Dial specific groups back
 .\scripts\tiny11coremaker-headless.ps1 -ISO E -INDEX 6 -GamingProfile -HagsMode off `
@@ -385,7 +385,7 @@ the Standard base plus the existing `gaming-profile.ps1` engine and a conservati
 | Xbox stack | ❌ removed | ❌ removed | ✅ kept (compatible preset) |
 | Printing | ✅ | ❌ removed | ✅ kept (compatible preset) |
 | Defender | ✅ | ❌ | ✅ |
-| Windows Update | ✅ serviceable | ⏸️ paused | ✅ serviceable |
+| Windows Update | ✅ serviceable | ✅ enabled (Core not fully serviceable) | ✅ serviceable |
 | Gaming tweaks | — | full aggressive set | compatible preset |
 
 The compatible preset leaves VBS/HVCI enabled, keeps the Xbox stack, Bluetooth, printing
@@ -756,7 +756,7 @@ account screen.
 - LA57 CPU compatibility layer
 - Language features (OCR, Speech, Handwriting)
 - Windows Defender (Nano by default; Core via `-RemoveDefender` / the `remove_defender` workflow input; always removed on Core-Gaming)
-- Windows Update — **not removed by default**. The stack stays and is paused until 3000 (`pause_windows_update`). Only `-WindowsUpdateMode removed` disables the services, deletes the client and hides the Settings entry
+- Windows Update — **not removed by default**. Plain Core can ship the stack paused using `pause_windows_update`; Core-Gaming leaves it enabled with stock policies and automatic restarts. `-WindowsUpdateMode removed` remains an explicit non-serviceable option on the Core builder
 - Printer drivers (Nano only)
 - Scanner/MFD drivers (Nano only)
 
@@ -803,7 +803,7 @@ account screen.
 - Telemetry services disabled
 
 **Update & Cloud:**
-- Windows Update **paused until 3000** on Core (the stack is intact; `pause_windows_update` unchecked gives stock behaviour)
+- Windows Update is **paused on plain Core by default**; Core-Gaming leaves it active and unpaused. Both retain the update stack, but Core's minimized WinSxS can prevent later servicing
 - Windows Update binaries removed on Nano only (NON-SERVICEABLE)
 - OneDrive backup prompts disabled
 - Teams auto-install blocked
@@ -1109,7 +1109,7 @@ remove_xbox_gaming_stack:   # Removes Xbox + Gaming Services (breaks Game Pass)
 strip_background_noise:     # Search indexing, Bluetooth, background apps, ...
 instant_windows:            # Fastest window open/close: animations + delays off, close timeouts cut
 disable_fast_startup:       # Hibernation + Fast Startup off
-network_latency_tweaks:     # Nagle off, QoS 0, Delivery Optimization P2P off
+network_latency_tweaks:     # Nagle off, QoS reserved bandwidth 0
 disable_mpo:                # Multi-Plane Overlay off
 latency_input_tweaks:       # Mouse acceleration off, DXGI flip model on
 disable_fso:                # Fullscreen Optimizations off
@@ -1401,11 +1401,10 @@ Get-FileHash -Path "tiny11.iso" -Algorithm SHA256
    - Keep antivirus updated
    - Consider using Standard variant for better security
 
-3. **Updates Paused by Default**
-   - Windows Update ships paused until 3000; resume it in Settings → Windows Update, or run `Undo-GamingTweaks.ps1`
-   - On a Core image a resumed update will most likely fail: `Optimize-WinSxS` leaves the client with nothing to patch from
-   - No automatic security patches
-   - Monitor security advisories manually
+3. **Windows Update Depends on the Core Variant**
+   - Plain Core can ship with Windows Update paused until 3000; Core-Gaming leaves the update client and its policies enabled as in normal Windows.
+   - Core's `Optimize-WinSxS` pass removes most of the component store, so later cumulative updates and feature servicing may fail even when the update client is enabled.
+   - Standard and Standard-Gaming retain normal servicing support; use one of those for ongoing security updates.
 
 4. **Privacy vs. Functionality Trade-off**
    - Telemetry disabled → Better privacy
