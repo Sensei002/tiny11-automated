@@ -30,10 +30,10 @@
     "disable_cpu_idle": "OPT-IN, off by default. Forces the CPU to C-State 0 (no idle) to remove the C-State wake latency. It also stops the processor power engine offering turbo on a lot of hardware, which pins the CPU at its highest non-boost P-state (a 3.6 GHz part reads 3.4 GHz). This is NOT how you get a constant max clock - the 100% minimum processor state does that, and it is on by default. Leave this off unless you have measured a wake-latency win on your own machine.",
     "disable_security_mitigations": "Turn off VBS, HVCI, Credential Guard, System Guard and Spectre/Meltdown mitigations.",
     "remove_xbox_gaming_stack": "Remove Xbox Live / Gaming Services stack and Xbox AppX packages.",
-    "strip_background_noise": "Disable Windows Search indexing, Bluetooth, Delivery Optimization, background apps, visual effects and scripted diagnostics, and turn off memory compression on machines with 16 GB or more.",
+    "strip_background_noise": "Disable Windows Search indexing, Bluetooth, background apps, visual effects and scripted diagnostics, and turn off memory compression on machines with 16 GB or more.",
     "instant_windows": "Remove window/menu/hover animations and shell delays, and shorten the app-close timeouts so windows open and close as fast as the hardware allows.",
     "disable_fast_startup": "Disable hibernation and Fast Startup (Hiberboot).",
-    "network_latency_tweaks": "Disable Nagle, QoS reserved bandwidth, Delivery Optimization P2P and WU auto-reboot.",
+    "network_latency_tweaks": "Disable Nagle and QoS reserved bandwidth.",
     "disable_mpo": "Disable Multi-Plane Overlay to remove flicker / micro-stutter on some GPUs.",
     "latency_input_tweaks": "Disable mouse acceleration, accessibility hotkeys, USB 3 link power management and other USB/GPU latency contributors.",
     "interrupt_latency": "Per-device work that only exists on a live OS: MSI interrupts with high priority, NIC interrupt moderation off, RSS on, and USB/HID power management off.",
@@ -352,24 +352,6 @@
       "note": "Free the ~20% of bandwidth the QoS packet scheduler reserves."
     },
     {
-      "group": "network_latency_tweaks",
-      "hive": "SOFTWARE",
-      "path": "Policies\\Microsoft\\Windows\\DeliveryOptimization",
-      "name": "DODownloadMode",
-      "type": "REG_DWORD",
-      "value": "0",
-      "note": "Stop Delivery Optimization seeding updates to other PCs mid-game."
-    },
-    {
-      "group": "network_latency_tweaks",
-      "hive": "SOFTWARE",
-      "path": "Policies\\Microsoft\\Windows\\WindowsUpdate\\AU",
-      "name": "NoAutoRebootWithLoggedOnUsers",
-      "type": "REG_DWORD",
-      "value": "1",
-      "note": "Never auto-reboot out from under a session."
-    },
-    {
       "group": "strip_background_noise",
       "hive": "NTUSER",
       "path": "Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications",
@@ -630,12 +612,6 @@
       "name": "BthAvctpSvc",
       "start": 4,
       "note": "Bluetooth AVCTP"
-    },
-    {
-      "group": "strip_background_noise",
-      "name": "Dosvc",
-      "start": 4,
-      "note": "Delivery Optimization"
     },
     {
       "group": "disable_printing",
@@ -981,10 +957,6 @@
       {
         "name": "BTAGService",
         "start": 3
-      },
-      {
-        "name": "Dosvc",
-        "start": 2
       },
       {
         "name": "Spooler",

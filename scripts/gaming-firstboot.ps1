@@ -623,9 +623,8 @@ function Invoke-EssentialsFirstBoot {
 # pass, and re-asserts the identical state. It is idempotent and safe to re-run.
 #
 # Everything above applies only when the image shipped with the stack REMOVED. Under
-# the 'paused' default the stack is intact and merely told to stop, and none of that
-# reasoning holds: Windows does not repair a paused device, so there is nothing to
-# chase and no guard is registered.
+# 'paused' the stack remains intact and merely receives a supported pause window. Under
+# 'live' it remains entirely stock. Neither mode needs the removal guard.
 
 $script:WindowsUpdatePauseExpiry = '3000-01-01T00:00:00Z'
 $script:WindowsUpdatePauseMaxDays = 3650000
@@ -1086,7 +1085,8 @@ try {
     #
     # Three modes, three different jobs. 'paused' re-asserts the pause window and drops
     # any guard left over from a removed image. 'removed' keeps the original lockdown
-    # plus its permanent guard. 'live' does nothing at all, which is the whole point.
+    # plus its permanent guard. 'live' leaves Windows Update untouched and retires any
+    # stale Tiny11-created guard so it cannot later disable the stock update stack.
     $wuMode = Get-WindowsUpdateMode
     Write-Section "Windows Update ($wuMode)"
     switch ($wuMode) {
@@ -1105,7 +1105,8 @@ try {
             }
         }
         default {
-            Write-Log "Windows Update is live - the update stack is left exactly as Windows ships it"
+            Write-Log "Windows Update is live - leaving its services, policies and tasks untouched"
+            Remove-WindowsUpdateGuardTask
         }
     }
 

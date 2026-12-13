@@ -154,6 +154,19 @@ Describe 'Parameter mapping' {
             $map.PSObject.Properties['SCRATCH'] | Should -Not -BeNullOrEmpty -Because "$($variant.id) must pass -SCRATCH"
         }
     }
+
+    It 'supports fixed string values in static mappings while preserving static switches' {
+        $variant = [pscustomobject]@{
+            id = 'core-gaming-test'
+            paramMap = [pscustomobject]@{
+                GamingProfile = '@static:switch'
+                WindowsUpdateMode = '@static:live'
+            }
+        }
+        $mapped = New-BuilderArguments -Variant $variant -Context @{}
+        $mapped.GamingProfile | Should -BeTrue
+        $mapped.WindowsUpdateMode | Should -Be 'live'
+    }
 }
 
 Describe 'Gaming profile groups' {
@@ -184,6 +197,7 @@ Describe 'Argument assembly' {
 
     BeforeAll {
         $gaming = Get-BuildVariant -Profile $profile -Id 'core-gaming'
+        $core = Get-BuildVariant -Profile $profile -Id 'core'
 
         $baseContext = @{
             isoDrive            = ''
@@ -235,17 +249,20 @@ Describe 'Argument assembly' {
         $args.Contains('ISO') | Should -BeFalse
     }
 
-    It 'turns the pause checkbox into a builder mode' {
-        # The form asks a yes/no question; the builder takes paused|live. Both
-        # directions are asserted because a mapping that only ever yields one value
-        # would look correct in every other test here.
-        $on = New-BuilderArguments -Variant $gaming -Context $baseContext
+    It 'turns the plain Core pause checkbox into a builder mode' {
+        # Plain Core still exposes the pause option. Core-Gaming deliberately does not.
+        $on = New-BuilderArguments -Variant $core -Context $baseContext
         $on['WindowsUpdateMode'] | Should -Be 'paused'
 
         $offContext = $baseContext.Clone()
         $offContext['pause_windows_update'] = $false
-        $off = New-BuilderArguments -Variant $gaming -Context $offContext
+        $off = New-BuilderArguments -Variant $core -Context $offContext
         $off['WindowsUpdateMode'] | Should -Be 'live'
+    }
+
+    It 'always leaves Windows Update live in local Core-Gaming builds' {
+        $args = New-BuilderArguments -Variant $gaming -Context $baseContext
+        $args['WindowsUpdateMode'] | Should -Be 'live'
     }
 
     It 'refuses a context that is missing a mapped value' {

@@ -5,7 +5,7 @@ Pester covers the workflows structurally (are the inputs declared, is the builde
 invoked), but it cannot parse YAML. A workflow that fails to parse does not load at
 all, so this checks the file is valid YAML, that every input referenced in an
 expression is declared, and that the Core-Gaming workflow stays a superset of the
-Core workflow's inputs.
+Core workflow's inputs except for the deliberately removed Windows Update pause control.
 
 It also covers the two LTSC workflows, where the risk is different: the image index
 is not a constant. It has to agree with the catalogue, has to be derived rather than
@@ -650,13 +650,24 @@ def main() -> int:
     print("Core workflow compatibility")
     try:
         core_inputs = inputs_of(load_yaml(CORE_WF))
-        missing = sorted(core_inputs - declared)
+        # Core-Gaming intentionally does not expose the Core pause control: that
+        # variant always runs with Windows Update live and stock restart behaviour.
+        intentional_omissions = {"pause_windows_update"}
+        missing = sorted((core_inputs - intentional_omissions) - declared)
         if missing:
             for name in missing:
                 problems.append(f"Core input not preserved: {name}")
                 print(f"[FAIL] Core input missing: {name}")
         else:
-            print(f"[ok]   all {len(core_inputs)} Core input(s) preserved")
+            preserved = core_inputs - intentional_omissions
+            print(f"[ok]   all {len(preserved)} required Core input(s) preserved")
+        omitted = sorted(core_inputs - declared)
+        unexpected_omissions = sorted(set(omitted) - intentional_omissions)
+        if unexpected_omissions:
+            problems.append(f"unexpected Core input omission(s): {', '.join(unexpected_omissions)}")
+            print(f"[FAIL] unexpected Core input omission(s): {', '.join(unexpected_omissions)}")
+        elif omitted:
+            print(f"[ok]   intentional Core input omission(s): {', '.join(omitted)}")
         added = sorted(declared - core_inputs)
         print(f"[ok]   {len(added)} added gaming input(s): {', '.join(added)}")
     except Exception as exc:  # noqa: BLE001

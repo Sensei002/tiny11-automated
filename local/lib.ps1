@@ -133,7 +133,8 @@ function New-BuilderArguments {
           hashtable - passed as-is (the gaming groups)
           updateMode - a checkbox the builder takes as a mode string: true -> 'paused',
                        false -> 'live' (the Windows Update pause)
-          @static   - always true; a switch the variant implies rather than asks about
+          @static:switch - always true; a switch the variant implies rather than asks about
+          @static:value  - a fixed literal string, e.g. @static:live
 
         Omitted keys are the point: passing -SkipCleanup:$false everywhere would work
         but makes the generated launcher a worse record of what actually ran.
@@ -154,7 +155,11 @@ function New-BuilderArguments {
         if ($parts.Count -gt 1) { $type = $parts[1] }
 
         if ($source -eq '@static') {
-            $result[$paramName] = $true
+            if ($parts.Count -gt 1 -and $type -ne 'switch') {
+                $result[$paramName] = [string]$type
+            } else {
+                $result[$paramName] = $true
+            }
             continue
         }
 

@@ -490,15 +490,31 @@ Describe 'Core-Gaming workflow' {
     }
 
     It 'offers the gaming preset plus the two independent exceptions' {
-        # The workflow sits at GitHub's 25 workflow_dispatch input cap: a 26th input
-        # makes the whole file unparseable, and it then shows up named after its path
-        # and runs as a 0-job failure. The 14 group switches still exist - on the
-        # builder as -GamingGroups, in config/gaming_profile.json, and as a group
-        # editor in the local GUI - so the workflow only has to offer the preset, the
-        # one group with a documented hardware downside, and HAGS.
-        foreach ($input in @('gaming_tweaks', 'disable_cpu_idle', 'hags', 'pause_windows_update')) {
+        # The 14 group switches still exist - on the builder as -GamingGroups, in
+        # config/gaming_profile.json, and as a group editor in the local GUI. The
+        # workflow exposes the preset, the one group with a documented hardware
+        # downside, and HAGS; Windows Update is deliberately fixed to stock/live.
+        foreach ($input in @('gaming_tweaks', 'disable_cpu_idle', 'hags')) {
             $workflowRaw | Should -Match "(?m)^\s{6}$([regex]::Escape($input)):"
         }
+    }
+
+    It 'always leaves Windows Update and Delivery Optimization at stock settings' {
+        $workflowRaw | Should -Not -Match '(?m)^\s{6}pause_windows_update:'
+        $workflowRaw | Should -Match "windowsUpdateMode = 'live'"
+
+        @($profile.registry | Where-Object {
+            $_.name -in @('DODownloadMode', 'NoAutoRebootWithLoggedOnUsers')
+        }).Count | Should -Be 0
+        @($profile.services | Where-Object { $_.name -ieq 'Dosvc' }).Count | Should -Be 0
+        @($profile.revert.serviceRestore | Where-Object { $_.name -ieq 'Dosvc' }).Count | Should -Be 0
+    }
+
+
+    It 'defaults local Core-Gaming builds to live Windows Update unless explicitly overridden' {
+        $builder = Get-Content -LiteralPath $builderPath -Raw
+        $builder | Should -Match ([regex]::Escape('if ($GamingProfile -and -not $PSBoundParameters.ContainsKey(''WindowsUpdateMode''))'))
+        $builder | Should -Match ([regex]::Escape('$WindowsUpdateMode = ''live'''))
     }
 
     It 'no longer declares a toggle per profile group' {

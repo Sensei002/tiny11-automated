@@ -52,8 +52,8 @@ Each group is applied whole. Turning it off skips it entirely; it does not half-
 
 ```powershell
 # Full Core-Gaming build for competitive esports
-# (Defender is removed automatically; Windows Update ships paused until 3000)
-.\scripts\tiny11coremaker-headless.ps1 -ISO E -INDEX 6 -GamingProfile
+# (Defender is removed automatically; Windows Update stays active and stock)
+.\scripts\tiny11coremaker-headless.ps1 -ISO E -INDEX 6 -GamingProfile -WindowsUpdateMode live
 
 # Dial a few groups back
 .\scripts\tiny11coremaker-headless.ps1 -ISO E -INDEX 6 -GamingProfile -HagsMode off `
@@ -94,7 +94,7 @@ Group names match the workflow input names exactly.
 
 | Group | What it does |
 |---|---|
-| `network_latency_tweaks` | Nagle's algorithm off (global + per-adapter at first boot), QoS reserved bandwidth set to 0, Delivery Optimization P2P off, WU auto-reboot blocked |
+| `network_latency_tweaks` | Nagle's algorithm off (global + per-adapter at first boot), QoS reserved bandwidth set to 0 |
 | `disable_mpo` | Disables Multi-Plane Overlay (`Dwm\OverlayTestMode=5`) — the standard fix for flicker and micro-stutter on some NVIDIA/AMD drivers |
 | `latency_input_tweaks` | Mouse acceleration off, Sticky Keys / Toggle Keys hotkeys off, DXGI flip model enabled with VRR optimisation on, USB 3 link power management off |
 | `interrupt_latency` | Per-device work that only exists on a live machine: MSI interrupts with high priority, NIC interrupt moderation off / RSS on / EEE and flow control off, USB and HID power management off — see [Device latency](#device-latency-and-1-lows) |
@@ -105,7 +105,7 @@ Group names match the workflow input names exactly.
 | Group | What it does |
 |---|---|
 | `disable_game_mode` | Turns Windows Game Mode **off** — see the note below |
-| `strip_background_noise` | Windows Search indexing off, Bluetooth off, Delivery Optimization service off, background apps globally denied, visual effects off, scripted diagnostics off, memory compression off on 16 GB+ machines |
+| `strip_background_noise` | Windows Search indexing off, Bluetooth off, background apps globally denied, visual effects off, scripted diagnostics off, memory compression off on 16 GB+ machines |
 | `instant_windows` | Removes window/menu/hover animations and shell delays, and shortens the app-close timeouts — see [Instant window response](#instant-window-response) |
 | `disable_fast_startup` | Hibernation and Fast Startup off |
 | `disable_printing` | Print services disabled **and** the printing optional features removed from the image |
@@ -117,10 +117,10 @@ Plus `-HagsMode on|off|leave` for Hardware Accelerated GPU Scheduling.
 
 Windows Game Mode's useful work is: block Windows Update driver installs and reboots,
 suppress notifications, deprioritise background processes, and prioritise game threads.
-On this build the first three are already handled more aggressively — Windows Update is
-disabled outright, telemetry and background apps are stripped, and Game Bar is gone.
-What remains is runtime thread-priority juggling, which on a CPU-bound esports title can
-add frame-time variance rather than remove it.
+On this build, background apps are denied and Game Bar is gone, but Windows Update is
+left enabled with its normal driver-update and automatic-restart behaviour. What remains
+is runtime thread-priority juggling, which on a CPU-bound esports title can add frame-time
+variance rather than remove it.
 
 AtlasOS ships it off for the same reason. It is a one-line change if you disagree —
 see [Customising](#customising-without-editing-powershell).
@@ -139,7 +139,7 @@ deliberately overrides six of its choices:
 | `useplatformtick` | `yes` (RunOnce) | **deleted** — it is slower than the invariant TSC |
 | Memory compression | on | **off** on machines with 16 GB or more |
 
-### Defender is removed; Windows Update is paused, not removed
+### Defender is removed; Core-Gaming leaves Windows Update enabled
 
 Core-Gaming always removes Defender. This is **not** a group toggle — `-GamingGroups` cannot
 turn it off. Build a plain Core image if you want it kept.
@@ -152,17 +152,20 @@ and deletes the `WinDefend` / `WdNisSvc` / `WdFilter` / `Sense` / `SecurityHealt
 service keys outright. `wscsvc` (Security Center) and the System Guard services are disabled
 rather than deleted, because they are shared Windows plumbing.
 
-**Windows Update.** `-WindowsUpdateMode` decides, and it applies to **every** Core build —
-Core, Core LTSC and Core-Gaming — not only the gaming one. The workflow input is
-`pause_windows_update`, a checkbox.
+**Windows Update.** The Core-Gaming GitHub Actions workflow always passes
+`-WindowsUpdateMode live`: it leaves Windows Update services, scheduled tasks, policy
+settings and the Settings page untouched. It does not set a pause window or disable
+automatic-restart behaviour. The plain Core/Core LTSC workflows retain their
+`pause_windows_update` checkbox. For direct builder use, `-GamingProfile` also defaults
+to `live`; pass `-WindowsUpdateMode paused` explicitly only when you want a pause.
 
 | Mode | Selected by | What the image does |
 |---|---|---|
-| `paused` (default) | `pause_windows_update` checked | Stack fully intact. A pause window is written that expires in the year 3000. Settings shows a real paused state. |
-| `live` | `pause_windows_update` unchecked | Nothing is written. Windows Update behaves like a stock Windows 11 install. |
+| `paused` (plain Core default) | `pause_windows_update` checked on the plain Core workflow, or explicit CLI option | Stack fully intact. A pause window is written that expires in the year 3000. Settings shows a real paused state. |
+| `live` | Core-Gaming workflow and `-GamingProfile` default, or explicit CLI option | No update policy, pause window, service/task lockdown or auto-restart suppression is applied. Windows Update is left in its stock configuration. |
 | `removed` | `-WindowsUpdateMode removed` on the builder, or the local GUI | Services disabled, client binaries deleted, scheduling tasks stripped, page hidden. Irreversible. |
 
-#### Why pause replaced removal as the default
+#### Why plain Core defaults to pause
 
 Removal is an **unsupported** state, so Windows actively repairs it. `WaaSMedicSvc` exists to
 notice a disabled Windows Update and put it back, `UsoSvc` runs the servicing pass at boot, and
@@ -201,11 +204,11 @@ place the pause is visible and the only way back. Only the Windows Security page
 back out of the mounted image, checks that none of the three services is `Start=4`, and fails
 the build if any of it did not land.
 
-> **A paused Core image still cannot install an update later.** `Optimize-WinSxS` throws away
-> almost the entire component store, so unpausing hands the client a stack with nothing to patch
-> from. Pause here means *quiet and reversible*, not *deferrable*. The failure mode it produces
-> is the same one described under "Do not stack a third-party playbook on top of this image"
-> below: failed pending transactions against a store that was already reset.
+> **Windows Update being enabled does not make Core fully serviceable.** `Optimize-WinSxS`
+> removes almost the entire component store. The Core-Gaming client and its update services
+> remain enabled, but later cumulative updates, feature updates or optional component installs
+> may fail because the component store needed to service them is missing. Use Standard or
+> Standard-Gaming for normal ongoing Windows servicing.
 
 #### If you build with `removed`
 
@@ -250,9 +253,9 @@ the old value.
 > for the entire time `wuauserv` was running on that guest. If you are reading a first-boot log
 > and the `Windows Update lockdown` section is missing, you are on an image from before that fix.
 >
-> `DoSvc` (Delivery Optimization) is only disabled when the `strip_background_noise` group is
-> enabled, because the builder leaves that service to the same group. Disabling it
-> unconditionally would override a toggle the user turned off.
+> In the Core-Gaming live/default path, `DoSvc` and Delivery Optimization policy values are
+> left untouched. Only the explicit legacy `removed` mode adds `DoSvc` to its update
+> lockdown when the `strip_background_noise` group is selected.
 
 **A single re-assert is still not enough**, and the reference install shows why. That payload is
 wired through `SetupComplete.cmd`, which runs once, before the first logon — at 00:49 on that
@@ -348,7 +351,6 @@ against the source list item by item.
 |---|---|
 | Activity History — Disable | `EnableActivityFeed`, `PublishUserActivities`, `UploadUserActivities` = 0 |
 | BitLocker — Disable | `PreventDeviceEncryption` = 1 (stops 24H2 auto-encrypting on its own) + `BDESVC` disabled |
-| Delivery Optimization — Disable | `DODownloadMode` = 0 (policy + config) + `DoSvc` disabled |
 | End Task With Right Click — Enable | `TaskbarEndTask` = 1 |
 | File Explorer Automatic Folder Discovery — Disable | `FolderType` = `NotSpecified` |
 | Hibernation — Disable | `HibernateEnabled` = 0, plus `powercfg -hibernate off` at first boot |
@@ -723,7 +725,7 @@ runtime, install the redistributable once:
 | Printing of any kind | `disable_printing` |
 | Windows Search indexing (Start-menu search quality drops) | `strip_background_noise` |
 | Bluetooth devices | `strip_background_noise` |
-| Windows Update — service, Update Medic (`WaaSMedicSvc`), Update Orchestrator (`UsoSvc`) and the Settings page | Not removed. Paused until 3000 by default; `removed` mode still exists on the builder |
+| Windows Update — service, Update Medic (`WaaSMedicSvc`), Update Orchestrator (`UsoSvc`) and the Settings page | Left enabled and unpaused by Core-Gaming; no update/restart policy override. The Core image is still not fully serviceable because WinSxS is minimized |
 | Windows Defender / Windows Security Center | Always removed on a Core-Gaming build |
 | Memory Integrity / Core Isolation UI | `disable_security_mitigations` |
 
@@ -756,8 +758,8 @@ Balanced.
 **Not reversible from inside Windows** — the script tells you this too:
 
 - Windows Defender — always removed on a Core-Gaming build, so there is nothing left to
-  switch back on. Windows Update is *not* in this list: the pause is reversible, and the
-  revert script clears it
+  switch back on. Windows Update and Delivery Optimization are left untouched by the
+  Core-Gaming workflow, so there is no update pause or Delivery Optimization tweak to undo.
 - The printing optional features
 - The removed Xbox AppX packages
 - The `bcdedit` mitigation flags (changeable with `bcdedit`, but not by this script)
@@ -930,7 +932,7 @@ preset.
 | Bluetooth | kept | disabled | kept (compatible preset) |
 | MSIX / VCLibs dependencies | kept | kept | kept as shipped |
 | Defender | kept | removed | kept |
-| Windows Update | serviceable | paused | serviceable |
+| Windows Update | serviceable | enabled (Core not fully serviceable) | serviceable |
 | Gaming tweaks | none | full aggressive set | same engine, compatible preset (aggressive opt-in) |
 | Essentials pass | n/a | always on | **not run** (Standard already debloats) |
 
